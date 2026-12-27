@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -57,7 +57,9 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Quick(_) | What::Clock => Some(Island::Status),
+        What::Stats => Some(Island::Cpu),
+        What::Tray => Some(Island::Tray),
         _ => None,
     }
 }
@@ -139,6 +141,7 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    dock: Glass,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -193,6 +196,11 @@ impl Overlay {
         let root = c.CreateContainerVisual()?;
         target.SetRoot(&root)?;
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        let style = GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?;
+        let dock = Glass::new(gfx, (m.w as f32, m.h as f32))?;
+        dock.style(&style, &st.pal)?;
+        dock.set_shadow(false)?;
+        bars.Children()?.InsertAtBottom(&dock.root)?;
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
@@ -208,9 +216,10 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            dock,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+            style,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -272,6 +281,8 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.dock.style(&self.style, &st.pal)?;
+        self.dock.set_shadow(false)?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
@@ -304,11 +315,20 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, (layout::BAR_H * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
         }
+    }
+    fn dock_shape(&self, st: &State) -> Shape {
+        let h = (layout::BAR_H * self.scale).round();
+        let w = self.m.w as f32;
+        let r = match st.cfg.bar.edge {
+            Edge::Bottom => rect(-1.0, self.m.h as f32 - h, w + 2.0, h + 1.0),
+            Edge::Top => rect(-1.0, -1.0, w + 2.0, h + 1.0),
+        };
+        Shape { rect: r, radius: 0.0 }
     }
     pub fn forget_strip(&mut self) {
         self.strip = None;
@@ -349,10 +369,19 @@ impl Overlay {
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
+        self.dock.move_to(self.dock_shape(st), None)?;
+        if self.side == Side::Here {
+            if !self.dock.visible() {
+                self.dock.show()?;
+            }
+        } else if self.dock.visible() {
+            self.dock.hide()?;
+        }
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
+            let docked = self.side == Side::Here && matches!(what, What::Island(_)) && !(*i == Island::Pill && st.pill() == Pill::Toast);
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -365,6 +394,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    s.glass.set_chrome(!docked)?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -380,6 +410,7 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    s.glass.set_chrome(!docked)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -423,9 +454,9 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    let jump = (matches!(p.what, What::Menu(_)) && s.what != p.what) || matches!(p.what, What::Windows(_));
                     // From one app to the next the pointer is waiting for the pictures.
-                    let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
+                    let quick = s.what == p.what;
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
@@ -437,7 +468,13 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    let time = if matches!(p.what, What::Windows(_)) {
+                        Duration::ZERO
+                    } else if p.what == What::Switcher {
+                        motion.popover().mul_f32(0.6)
+                    } else {
+                        motion.popover()
+                    };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     *slot = Some(s);
                 }
@@ -558,6 +595,17 @@ impl Overlay {
     /// cannot travel with it: they go when it sets out, and come when it is there.
     fn pictures(&mut self, motion: Motion) {
         let list = self.wanted_pictures();
+        // Taskbar hover previews snap into place, so show live DWM thumbnails on the exact same frame.
+        if self.sheet.is_none() && self.pop.as_ref().is_some_and(|s| matches!(s.what, What::Windows(_))) {
+            self.thumbs_at = None;
+            self.thumbs_for.clear();
+            if list.is_empty() {
+                self.thumbs.clear();
+            } else if !self.thumbs.shows(&list) {
+                self.thumbs.show(&list, 9.0 * self.scale);
+            }
+            return;
+        }
         let now = Instant::now();
         let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
         let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
@@ -591,7 +639,11 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if self.side == Side::Here {
+            let bar_h = (layout::BAR_H * k).round() as i32;
+            let bar_y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - bar_h } else { 0 };
+            v.push((0, bar_y, self.m.w, bar_y + bar_h, 0));
+        } else if !self.kept_off {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
@@ -761,6 +813,15 @@ impl Overlay {
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
+        if side == Side::Here {
+            let _ = self.dock.show();
+        } else {
+            let _ = self.dock.hide();
+        }
+        for (i, s) in &self.bar {
+            let docked = side == Side::Here && matches!(s.what, What::Island(_)) && !(*i == Island::Pill && st.pill() == Pill::Toast);
+            let _ = s.glass.set_chrome(!docked);
+        }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
@@ -797,8 +858,11 @@ impl Overlay {
         }
         let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
     }
-    /// An island rises to meet the pointer.
+    /// An island rises to meet the pointer (disabled while resting on the docked taskbar).
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
+        if self.side == Side::Here {
+            return;
+        }
         let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());

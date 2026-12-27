@@ -405,12 +405,20 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
+        // Original 4-square Microsoft logo.
         Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            let s = (r.h * 0.36).floor();
+            let gap = 1.5;
+            let colors = [
+                (-1.0, -1.0, smooth_core::color::rgb(0xf25022)),
+                (1.0, -1.0, smooth_core::color::rgb(0x7fba00)),
+                (-1.0, 1.0, smooth_core::color::rgb(0x00a4ef)),
+                (1.0, 1.0, smooth_core::color::rgb(0xffb900)),
+            ];
+            for (dx, dy, col) in colors {
+                let x = if dx < 0.0 { r.cx() - s - gap / 2.0 } else { r.cx() + gap / 2.0 };
+                let y = if dy < 0.0 { r.cy() - s - gap / 2.0 } else { r.cy() + gap / 2.0 };
+                p.fill(rect(x, y, s, s), 0.5, col);
             }
         }
     }

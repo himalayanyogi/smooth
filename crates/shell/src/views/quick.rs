@@ -50,6 +50,36 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
+const TRAY_POP_COLS: usize = 5;
+const TRAY_POP_CELL: f32 = 40.0;
+const TRAY_POP_PAD: f32 = 10.0;
+
+pub fn tray_popup_size(st: &State) -> (f32, f32) {
+    let n = tray(st).len();
+    if n == 0 {
+        return (180.0, 56.0);
+    }
+    let cols = n.min(TRAY_POP_COLS) as f32;
+    let rows = n.div_ceil(TRAY_POP_COLS) as f32;
+    (TRAY_POP_PAD * 2.0 + cols * TRAY_POP_CELL, TRAY_POP_PAD * 2.0 + rows * TRAY_POP_CELL)
+}
+
+/// Windows 11-style compact floating tray box showing active background app icons.
+pub fn draw_tray_popup(ui: &mut Ui) {
+    let icons = tray(ui.st);
+    let a = ui.p.area().inset(TRAY_POP_PAD, TRAY_POP_PAD);
+    if icons.is_empty() {
+        ui.center(tr("No tray icons"), a, 12.5, 400, ui.c.dim);
+        return;
+    }
+    for (idx, &i) in icons.iter().enumerate() {
+        let col = (idx % TRAY_POP_COLS) as f32;
+        let row = (idx / TRAY_POP_COLS) as f32;
+        let cell = rect(a.x + col * TRAY_POP_CELL, a.y + row * TRAY_POP_CELL, TRAY_POP_CELL, TRAY_POP_CELL);
+        tray_icon(ui, i, cell.center(36.0, 36.0));
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {

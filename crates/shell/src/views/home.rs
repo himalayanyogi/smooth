@@ -38,6 +38,89 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+fn month_weeks(st: &State) -> usize {
+    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
+    let start = first.week_start(st.cfg.general.week_starts_monday);
+    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
+}
+
+fn clock_with_seconds(secs: i64, h24: bool) -> String {
+    let s = secs.rem_euclid(smooth_core::date::DAY);
+    let (h, m, sec) = (s / 3600, s / 60 % 60, s % 60);
+    if h24 {
+        format!("{h:02}:{m:02}:{sec:02}")
+    } else {
+        let (h12, ap) = match h {
+            0 => (12, "AM"),
+            1..=11 => (h, "AM"),
+            12 => (12, "PM"),
+            _ => (h - 12, "PM"),
+        };
+        format!("{h12}:{m:02}:{sec:02} {ap}")
+    }
+}
+
+pub fn clock_size(st: &State) -> (f32, f32) {
+    let w = 336.0;
+    let h = PAD + 68.0 + 12.0 + 34.0 + 24.0 + month_weeks(st) as f32 * 40.0 + PAD;
+    (w, h)
+}
+
+/// Windows 11-style clock & monthly calendar flyout: time with seconds on top + monthly calendar only.
+pub fn draw_clock(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let monday = st.cfg.general.week_starts_monday;
+    let today = st.today();
+    let mut a = ui.p.area().inset(PAD, PAD);
+
+    // Top: live time with seconds + date.
+    let head = a.cut_top(68.0);
+    let time = clock_with_seconds(st.now, st.h24());
+    ui.text(&time, rect(head.x, head.y, head.w, 40.0), 32.0, 600, c.text);
+    ui.text(&capital(&long_date(today)), rect(head.x, head.y + 42.0, head.w, 20.0), 13.0, 400, c.dim);
+    a.cut_top(4.0);
+    ui.p.fill(a.cut_top(1.0), 0.0, c.line);
+    a.cut_top(7.0);
+
+    // Monthly calendar header.
+    let mut nav = a.cut_top(34.0);
+    ui.icon_button(nav.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), Act::Day(st.day.add_months(1)));
+    ui.icon_button(nav.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), Act::Day(st.day.add_months(-1)));
+    if st.day.y != today.y || st.day.m != today.m {
+        ui.button(nav.cut_right(66.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
+    }
+    ui.text(&smooth_core::i18n::month_year(st.day), nav, 14.0, 600, c.text);
+
+    // Weekday headers.
+    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1).week_start(monday);
+    for (i, r) in a.cut_top(24.0).columns(7, 4.0).into_iter().enumerate() {
+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+    }
+
+    // Monthly day grid.
+    for week in 0..month_weeks(st) {
+        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+            let d = first.add((week * 7 + i) as i64);
+            let is_today = d == today;
+            let q = r.center(36.0, 36.0);
+            if is_today {
+                ui.p.fill(q, 18.0, c.accent);
+            } else if d == st.day {
+                ui.p.stroke(q, 18.0, 1.5, c.accent);
+            }
+            let col = if is_today {
+                c.on_accent
+            } else if d.m != st.day.m {
+                c.faint
+            } else {
+                c.text
+            };
+            ui.center(&d.d.to_string(), q, 13.0, if is_today { 600 } else { 400 }, col);
+            ui.spot(q, &long_date(d), 18.0, Act::Day(d)).role = Role::Radio(d == st.day);
+        }
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;

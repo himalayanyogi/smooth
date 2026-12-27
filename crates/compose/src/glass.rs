@@ -206,9 +206,9 @@ impl Glass {
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
+                    // Gentle saturation lift for Windows 11 Acrylic translucency.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.15 } else { 1.1 });
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -251,7 +251,7 @@ impl Glass {
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.85)))?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
         self.shadow.SetBrush(&s.shadow)?;
@@ -340,6 +340,17 @@ impl Glass {
         self.visible.set(false);
         self.fade_until.set(None);
         self.root.SetIsVisible(false)
+    }
+    /// Show or hide the glass backdrop, tint, rim and shadow while keeping content visible.
+    pub fn set_chrome(&self, on: bool) -> Result<()> {
+        self.backdrop.SetIsVisible(on)?;
+        self.tint.SetIsVisible(on)?;
+        self.shadow.SetIsVisible(on)?;
+        self.rim.SetIsVisible(on)
+    }
+    /// Show or hide only the drop shadow (disabled for edge-to-edge docked surfaces).
+    pub fn set_shadow(&self, on: bool) -> Result<()> {
+        self.shadow.SetIsVisible(on)
     }
     /// Give way a little under the finger.
     pub fn press(&self, down: bool, on: Option<Spring>) -> Result<()> {

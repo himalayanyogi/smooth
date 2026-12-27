@@ -11,7 +11,7 @@ use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
-pub const H: f32 = 40.0;
+pub const H: f32 = 48.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
@@ -78,6 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::Cpu => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -90,7 +91,10 @@ fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
+        Island::Cpu => {
+            let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
+            format!("CPU {} · RAM {}", percent(s.cpu), percent(mem))
+        }
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -132,7 +136,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
-        Island::Cpu => w("Processor"),
+        Island::Cpu => Some((format!("{} & {}", tr("Processor"), tr("Memory")), Act::Toggle(What::Stats))),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -235,29 +239,27 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+fn pinned_tray(st: &State) -> Vec<usize> {
+    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key)).collect()
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let any = st.tray.iter().any(|t| t.available());
+    if !any {
         return;
     }
+    let pins = pinned_tray(st);
     let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
+    let visible = pins.len().min(slots);
+    f.add(30.0, |ui, r| {
+        let q = rect(r.x, 4.0, r.w, r.h - 8.0);
+        ui.p.icon(g::UP, q, 11.0, ui.c.dim);
+        let s = ui.spot(q, tr("In the background"), 6.0, Act::Toggle(What::Tray));
+        s.tip = Some(tr("In the background").into());
+    });
     for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+        f.add(30.0, |ui, r| super::quick::tray_icon(ui, i, r.center(30.0, 32.0)));
     }
-    if visible < pins.len() {
-        f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
-            ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
-        });
-    }
-    f.gap(5.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -311,12 +313,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
-            });
-            f.gap(6.0);
+            let clock_from = f.x;
+            f.gap(9.0);
+            f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+            f.gap(7.0);
+            f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+            f.gap(12.0);
+            let clock_rect = rect(clock_from, 0.0, f.x - clock_from, f.h);
+            if let Some(ui) = &mut f.ui {
+                let s = ui.spot(clock_rect, tr("Calendar"), 4.0, Act::Toggle(What::Clock));
+                s.alt = Act::Open(What::Menu(Menu::Bar));
+                s.detail = now;
+            }
             return;
         }
         _ => {}
@@ -333,18 +341,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
         Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
+            // Compact unified system stats button (CPU, RAM, Disk, Network) beside Weather.
+            f.x = (f.h - 24.0) / 2.0;
+            gauge(f, st.stats.cpu, g::CPU);
+            f.gap((f.h - 24.0) / 2.0);
+            return;
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
@@ -459,11 +460,10 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
-    f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+    // Extreme top-left to bottom-left rectangular Start button hit box.
+    f.add(SLOT + 6.0, |ui, r| {
+        ui.out.sprites.push(Sprite { key: START.into(), r: r.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        let s = ui.spot(rect(r.x, 0.0, r.w, r.h), tr("Start"), 0.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
@@ -555,13 +555,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
-        Pill::Idle => {
-            f.gap(18.0);
-            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
-            f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
-            f.gap(20.0);
-        }
+        Pill::Idle => {}
         Pill::Agents => {
             let list = st.busy_agents();
             let Some(a) = list.first() else { return };

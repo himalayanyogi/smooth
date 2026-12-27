@@ -16,6 +16,73 @@ const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
+pub fn stats_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let disks = st.stats.disks.len().clamp(1, 3) as f32;
+    let h = PAD * 2.0 + 30.0 + 84.0 + 10.0 + 84.0 + 10.0 + (disks * 48.0 + 16.0) + 10.0 + 60.0;
+    (360.0, h.min(ctx.h - 90.0))
+}
+
+/// Unified system stats flyout: CPU, Memory/RAM, Disks, and Network in one place.
+pub fn draw_stats(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    title(ui, &mut a, &format!("{} & {}", tr("Processor"), tr("Memory")), "");
+
+    // CPU card
+    let mut r = a.cut_top(84.0);
+    a.cut_top(10.0);
+    ui.card(r);
+    r = r.inset(14.0, 10.0);
+    let left = r.cut_left(104.0);
+    ui.text(tr("Processor"), rect(left.x, left.y, left.w, 18.0), 12.0, 400, c.dim);
+    ui.text(&percent(st.stats.cpu), rect(left.x, left.y + 22.0, left.w, 34.0), 24.0, 600, c.text);
+    let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+    while h.len() < 60 {
+        h.insert(0, 0.0);
+    }
+    ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
+
+    // Memory / RAM card
+    let s = &st.stats;
+    let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
+    let mut r = a.cut_top(84.0);
+    a.cut_top(10.0);
+    ui.card(r);
+    r = r.inset(14.0, 10.0);
+    let ring = r.cut_left(52.0);
+    ui.p.ring(ring.cx(), ring.cy(), 22.0, 5.0, mem, load_color(&c, mem), c.track);
+    r.cut_left(14.0);
+    ui.text(tr("Memory"), rect(r.x, r.y, r.w, 18.0), 12.0, 400, c.dim);
+    ui.text(&percent(mem), rect(r.x, r.y + 18.0, r.w, 26.0), 22.0, 600, c.text);
+    ui.text(&format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), rect(r.x, r.y + 46.0, r.w, 18.0), 12.0, 400, c.dim);
+
+    // Disks card
+    let disks = st.stats.disks.len().clamp(1, 3);
+    let mut r = a.cut_top(disks as f32 * 48.0 + 16.0);
+    a.cut_top(10.0);
+    ui.card(r);
+    r = r.inset(14.0, 8.0);
+    for d in st.stats.disks.iter().take(3) {
+        let mut row = r.cut_top(48.0).inset(0.0, 4.0);
+        let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
+        let mut t = row.cut_top(18.0);
+        ui.right(&tr("{} free").replace("{}", &bytes(d.free)), t.cut_right(120.0), 11.5, 400, c.dim);
+        ui.text(&name, t, 12.5, 600, c.text);
+        let b = rect(row.x, row.bottom() - 8.0, row.w, 6.0);
+        let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
+        ui.p.fill(b, 3.0, c.track);
+        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), b.h), 3.0, load_color(&c, v));
+    }
+
+    // Network row
+    for (r, (l, v, col)) in a.cut_top(60.0).columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
+        ui.card(r);
+        ui.p.circle(r.x + 15.0, r.y + 19.0, 3.5, col);
+        ui.text(l, rect(r.x + 25.0, r.y + 10.0, r.w - 30.0, 18.0), 11.5, 400, c.dim);
+        ui.text(&speed(v), rect(r.x + 14.0, r.y + 30.0, r.w - 20.0, 20.0), 14.0, 600, c.text);
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {

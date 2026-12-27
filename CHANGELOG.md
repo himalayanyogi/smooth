@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+### New
+
+- **Windows 11 full-width docked taskbar**: Edge-to-edge 48px docked bar with a subtle 1px Fluent hairline border, replacing the floating glass islands as the default look.
+- **Windows 11 Fluent palette & Acrylic surfaces**: Neutral dark charcoal (`#202020`) and light (`#f3f3f3`) surfaces, subtler Acrylic saturation, Windows system accent color by default, and floating panels above the taskbar.
+- **Original Microsoft logo & left-aligned Start/apps**: Classic 4-square Microsoft logo on the extreme left with full-height edge-to-edge hit boxes for both the Start button (top-left to bottom-left) and Date & Time (top-right to bottom-right).
+- **Live clock & monthly calendar flyout**: Clicking Date & Time opens a clean flyout showing only the live clock with seconds on top and a monthly calendar below.
+- **Grouped System Stats button & flyout**: CPU, Memory/RAM, Disks, and Network are grouped into one compact button beside Weather that opens a unified Processor & Memory flyout.
+- **Windows-style System Tray flyout**: A compact `^` chevron button on the taskbar opens a floating grid of active background tray apps with left-click, right-click menus, and tooltips.
+
+### Better
+
+- **Instant live window previews**: Hovering over an active app on the taskbar shows its live DWM preview immediately on the first frame with zero extra RAM or CPU cost, and scrubbing between apps switches immediately without debounce.
+- **Cleaner idle taskbar**: Removed the idle greeting with name from the taskbar pill; the pill now appears only when active (music, timer, notifications, codes, etc.).
+
 ## 0.6.0
 
 ### New

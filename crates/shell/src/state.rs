@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    Clock,
+    Stats,
+    Tray,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -438,7 +441,7 @@ pub struct State {
 
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = look.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))).unwrap_or(smooth_core::color::rgb(0x60cdff));
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),

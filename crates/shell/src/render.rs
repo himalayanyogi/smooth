@@ -89,6 +89,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "clock" => What::Clock,
+        "stats" => What::Stats,
+        "tray" => What::Tray,
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -467,11 +470,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
+                let bar_r = rect(0.0, h - layout::BAR_H, w, layout::BAR_H);
+                p.fill_gradient(bar_r, 0.0, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+                p.fill(rect(0.0, bar_r.y, w, 1.0), 0.0, st.pal.rim);
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if i == Island::Pill && st.pill() == Pill::Toast {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
