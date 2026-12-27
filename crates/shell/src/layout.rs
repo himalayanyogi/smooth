@@ -125,9 +125,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             _ => bar::H,
         };
         let y = if grown.is_some_and(|(i, _)| i == p.kind) {
-            if bottom { ctx.h - h } else { 0.0 }
+            if bottom {
+                ctx.h - h
+            } else {
+                0.0
+            }
         } else if h > BAR_H {
-            if bottom { ctx.h - h - 4.0 } else { 4.0 }
+            if bottom {
+                ctx.h - h - 4.0
+            } else {
+                4.0
+            }
         } else {
             bar_y + ((BAR_H - h) / 2.0).round()
         };
@@ -288,7 +296,7 @@ mod tests {
             for pair in v.windows(2) {
                 assert!(pair[0].1.right() <= pair[1].1.x, "overlap on {w}: {:?} {:?}", pair[0], pair[1]);
             }
-        assert!(v[0].1.x >= 0.0 && v.last().unwrap().1.right() <= w + 1.0, "bounds on {w}: {v:?}");
+            assert!(v[0].1.x >= 0.0 && v.last().unwrap().1.right() <= w + 1.0, "bounds on {w}: {v:?}");
         }
         // On a wide screen with the default layout, Apps sits flush at x=0 and stats button sits beside Status (flush at right edge).
         let (mut ctx, default_st) = screen(1920.0, 1080.0);

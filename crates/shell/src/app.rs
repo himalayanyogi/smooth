@@ -562,9 +562,7 @@ impl App {
                 if clock_open {
                     self.st.now = util::local_now();
                 }
-                self.dirty |= topic::TIMER
-                    | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 }
-                    | if clock_open { topic::CLOCK } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 } | if clock_open { topic::CLOCK } else { 0 };
             }
             Tick::Stats => {
                 let stats_panel = matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Stats));
