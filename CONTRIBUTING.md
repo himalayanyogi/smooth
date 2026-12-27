@@ -63,6 +63,10 @@ so try the build before the tag. To take a release back, delete it on GitHub and
 Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Smooth ended by itself,
 add `%LOCALAPPDATA%\Smooth\crash.txt`.
 
+## Contributors
+
+- **Shivendra Kumar** ([@himalayanyogi](https://github.com/himalayanyogi))
+
 ## Licence
 
 Contributions to `motion`, `shapes` and `compose` are under MIT or Apache-2.0, at the choice of whoever uses them; everything else is under GPL-3.0.
